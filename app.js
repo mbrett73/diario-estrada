@@ -2,6 +2,16 @@
 /* Diário de Estrada — viagens de moto: roteiro, gastos, manutenção e fotos no mapa.
    Tudo fica salvo no próprio celular (IndexedDB). Backup pelo menu. */
 
+// ---------------------------------------------------------------- versão
+// A cada mudança: suba APP_VERSION aqui E a constante VERSION em sw.js (os dois iguais),
+// e acrescente uma linha no topo de CHANGELOG.
+const APP_VERSION = '1.2';
+const CHANGELOG = [
+  { v: '1.2', d: '2026-11-15', items: ['Número da versão e histórico de mudanças no menu', 'Aviso de nova versão com botão Atualizar'] },
+  { v: '1.1', d: '2026-11-15', items: ['Escolher fotos da galeria e tocar no ponto do trajeto onde aparecem', 'Mudar o ponto de uma foto no trajeto'] },
+  { v: '1.0', d: '2026-11-15', items: ['Primeira versão: viagens com roteiro, gastos, moto e manutenção, fotos e trajeto no mapa, backup'] }
+];
+
 // ---------------------------------------------------------------- utilidades
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -848,6 +858,11 @@ $('#btnMenu').onclick = async () => {
       ${hasDemo ? `<button class="btn danger" id="mDemo">${ic('trash')}Apagar dados de exemplo</button>` : ''}
     </div>
     <p class="help"><b>Dicas de estrada.</b> Para gravar o trajeto, deixe o app aberto na aba Mapa com a tela ligada; o navegador pausa o GPS com a tela apagada. Os trechos do mapa que você já viu ficam guardados para uso sem sinal.</p>
+    <details class="versions">
+      <summary><b>Versão ${APP_VERSION}</b> · ${fmtD(CHANGELOG[0].d, { day: '2-digit', month: '2-digit', year: 'numeric' })} · o que mudou</summary>
+      ${CHANGELOG.map(c => `<div class="ver"><b>${c.v}</b> <span class="muted">${fmtD(c.d, { day: '2-digit', month: '2-digit', year: 'numeric' })}</span><ul>${c.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>`).join('')}
+      <button class="btn sm" id="mCheck" type="button">Procurar atualização</button>
+    </details>
     <div class="sheet-actions"><button class="btn" data-close>Fechar</button></div>`, null, b => {
     const ins = $('#mInstall', b); if (ins) ins.onclick = async () => { installEvt.prompt(); await installEvt.userChoice; installEvt = null; closeSheet(); };
     const sh = $('#mShare', b); if (sh) sh.onclick = async () => { const blob = await buildBackup(); const f = new File([blob], backupName(), { type: 'application/json' }); try { await navigator.share({ files: [f], title: 'Backup Diário de Estrada' }); } catch { } };
@@ -855,6 +870,7 @@ $('#btnMenu').onclick = async () => {
     $('#mImport', b).onclick = () => { $('#importInput').value = ''; $('#importInput').click(); };
     $('#mCsv', b).onclick = exportCsv;
     const dm = $('#mDemo', b); if (dm) dm.onclick = clearDemo;
+    $('#mCheck', b).onclick = checkUpdate;
   });
 };
 const backupName = () => `diario-estrada-backup-${todayISO()}.json`;
@@ -937,7 +953,40 @@ async function clearDemo() {
   try { for (const s of STORES) S[s] = await dbAll(s); }
   catch (e) { console.error(e); toast('Não foi possível abrir o armazenamento do navegador', 6000); }
   render();
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-    navigator.serviceWorker.register('sw.js').catch(() => { });
-  }
+  setupUpdates();
 })();
+
+// ---------------------------------------------------------------- atualizações
+// O app fica guardado no celular. Quando uma versão nova é publicada, ela é baixada em segundo plano
+// e aparece o aviso "Nova versão disponível". Ao tocar em Atualizar, a página recarrega na versão nova.
+let swReg = null, updating = false;
+function setupUpdates() {
+  if (!('serviceWorker' in navigator) || !(location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) return;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (updating) location.reload(); });
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    swReg = reg;
+    if (reg.waiting && navigator.serviceWorker.controller) showUpdate(reg.waiting);
+    reg.addEventListener('updatefound', () => {
+      const w = reg.installing;
+      w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) showUpdate(w); });
+    });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => { }); });
+    setInterval(() => reg.update().catch(() => { }), 30 * 60e3);
+  }).catch(() => { });
+}
+function showUpdate(worker) {
+  const bar = $('#updBar'); bar.hidden = false;
+  $('#updBtn').onclick = () => {
+    if (rec.watch != null) stopRec();
+    updating = true; $('#updBtn').disabled = true; $('#updBtn').textContent = 'Atualizando…';
+    worker.postMessage('skipWaiting');
+    setTimeout(() => location.reload(), 4000);
+  };
+  $('#updLater').onclick = () => { bar.hidden = true; };
+}
+async function checkUpdate() {
+  if (!swReg) return toast('Atualização automática só funciona no app publicado');
+  toast('Procurando atualização…');
+  try { await swReg.update(); } catch { return toast('Sem internet para procurar atualização'); }
+  setTimeout(() => { if (!swReg.waiting && !swReg.installing) toast(`Você já está na versão mais nova (${APP_VERSION})`); else closeSheet(); }, 2500);
+}

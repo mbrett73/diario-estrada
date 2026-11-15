@@ -57,5 +57,9 @@ Tudo fica guardado **só no seu celular**. Pelo menu **☰**:
 
 Atenção: limpar os dados do Chrome ou desinstalar o app apaga tudo. Faça backup ao fim de cada viagem.
 
-## Atualizar o app depois
-Quando eu fizer mudanças, é só enviar os arquivos novos de novo para o repositório (passo 3, *Add file → Upload files*). O celular pega a versão nova na próxima vez que abrir o app com internet.
+## Versões e atualizações
+- A versão instalada aparece no menu **☰**, no fim: **“Versão 1.2 · o que mudou”**. Toque para ver o histórico.
+- Para publicar uma versão nova: envie os arquivos de novo para o repositório (*Add file → Upload files*, arraste o conteúdo de `motoviagem`). Arquivos com o mesmo nome são substituídos; não precisa apagar nada.
+- No celular, com internet, o app baixa a versão nova sozinho e mostra **“Nova versão disponível · Atualizar”**. Toque em **Atualizar**. Seus dados não são afetados.
+- Se o aviso não aparecer, abra o menu **☰ → Versão → Procurar atualização**.
+- Se estiver gravando o trajeto, a gravação para ao atualizar. Prefira atualizar parado.

@@ -212,6 +212,13 @@ dialog#sheet::backdrop{background:rgb(5 15 10 / .55)}
 .menu-list .btn{justify-content:flex-start}
 .help{font-size:14px;color:var(--muted)}
 
+.upd-bar{position:fixed;left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px));top:calc(env(safe-area-inset-top,0px) + 62px);z-index:1500;display:flex;align-items:center;gap:8px;background:var(--surface);color:var(--ink);border:2px solid var(--accent);border-radius:14px;padding:8px 8px 8px 14px;box-shadow:var(--shadow);font-weight:600}
+.upd-bar span{flex:1;min-width:0}
+.versions{border-top:1px solid var(--line);padding-top:10px;font-size:14px}
+.versions summary{cursor:pointer;padding:4px 0}
+.versions .ver{margin-top:10px}
+.versions ul{margin:4px 0 0;padding-left:20px}
+.versions .btn{margin-top:12px}
 #toast{position:fixed;left:50%;bottom:calc(var(--tabbar) + 90px + env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);opacity:0;z-index:2000;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:600;font-size:15px;transition:.25s;pointer-events:none;max-width:calc(100% - 32px);width:max-content}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
@@ -249,6 +256,12 @@ dialog#sheet::backdrop{background:rgb(5 15 10 / .55)}
     <button class="btn sm" id="btnPlaceCancel">Cancelar</button>
   </div>
 </section>
+
+<div id="updBar" class="upd-bar" role="status" hidden>
+  <span>Nova versão disponível</span>
+  <button class="btn sm ghost" id="updLater">Depois</button>
+  <button class="btn sm primary" id="updBtn">Atualizar</button>
+</div>
 
 <button id="fab" class="fab" hidden></button>
 <button id="galBtn" class="btn sm gal-btn" hidden></button>
