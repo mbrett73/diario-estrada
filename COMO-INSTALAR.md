@@ -40,7 +40,8 @@ Pronto. O app funciona offline depois da primeira abertura.
 ## Como usar na estrada
 
 - **Viagem**: crie a viagem, adicione as paradas na ordem e informe os km de cada trecho. Com a moto cadastrada (tanque + consumo), o app calcula litros, custo de combustível e avisa trechos que passam de 80% da autonomia.
-- **Gastos**: toque em **Gasto**. Em *Combustível*, informe também **litros** e **odômetro**: é assim que o app calcula o consumo real (km/l). Dica: encha o tanque toda vez.
+- **Paradas**: toque numa parada do roteiro para abrir a tela dela, com hotel e custo da hospedagem, gastos da parada e fotos da parada. Em **Editar**, informe o hotel e o custo: ele entra nos gastos da viagem (categoria Hospedagem) e no total da parada. Os botões **Câmera** e **Galeria** da parada guardam as fotos direto nela.
+- **Gastos**: toque em **Gasto**. Escolha a **Parada** para o valor contar no total dela. Em *Combustível*, informe também **litros** e **odômetro**: é assim que o app calcula o consumo real (km/l). Dica: encha o tanque toda vez.
 - **Mapa**:
   - **Foto**: abre a câmera e grava o ponto do GPS na hora.
   - **Da galeria → Escolher o ponto no trajeto**: escolha uma ou mais fotos e toque no mapa onde cada uma deve aparecer. O toque “gruda” na linha do trajeto mais próxima. Para mudar depois, abra a foto → **Mudar ponto no trajeto**.

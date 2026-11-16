@@ -1,6 +1,6 @@
 ﻿// Service worker: guarda o app no celular (funciona sem sinal) e os trechos do mapa já vistos.
 // A cada mudança no app, suba VERSION aqui e APP_VERSION em app.js (os dois iguais).
-const VERSION = '1.2';
+const VERSION = '1.3';
 const V = 'de-app-' + VERSION;
 const SHELL = ['./', './index.html', './app.js', './manifest.webmanifest', './lib/leaflet.js', './lib/leaflet.css', './icons/icon-192.png', './icons/icon-512.png', './icons/icon.svg'];
 const TILES = 'de-tiles', FONTS = 'de-fonts', MAX_TILES = 4000;

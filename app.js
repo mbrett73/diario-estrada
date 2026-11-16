@@ -5,8 +5,9 @@
 // ---------------------------------------------------------------- versão
 // A cada mudança: suba APP_VERSION aqui E a constante VERSION em sw.js (os dois iguais),
 // e acrescente uma linha no topo de CHANGELOG.
-const APP_VERSION = '1.2';
+const APP_VERSION = '1.3';
 const CHANGELOG = [
+  { v: '1.3', d: '2026-11-16', items: ['Hotel e custo de hospedagem em cada parada, somados no total da parada e da viagem', 'Gastos ligados a uma parada; cada parada mostra o seu total, e a aba Gastos mostra o total por parada', 'Fotos por parada: tire ou escolha fotos direto na parada e mude a foto de parada quando quiser'] },
   { v: '1.2', d: '2026-11-15', items: ['Número da versão e histórico de mudanças no menu', 'Aviso de nova versão com botão Atualizar'] },
   { v: '1.1', d: '2026-11-15', items: ['Escolher fotos da galeria e tocar no ponto do trajeto onde aparecem', 'Mudar o ponto de uma foto no trajeto'] },
   { v: '1.0', d: '2026-11-15', items: ['Primeira versão: viagens com roteiro, gastos, moto e manutenção, fotos e trajeto no mapa, backup'] }
@@ -74,7 +75,8 @@ const P = {
   table: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M10 4v16"/>',
   install: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 7v7M9 11l3 3 3-3"/>',
   pin: '<path d="M12 21s-7-6.5-7-12a7 7 0 0 1 14 0c0 5.5-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/>',
-  x: '<path d="M6 6l12 12M18 6 6 18"/>'
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  bed: '<path d="M3 19V6M3 14h18v5M21 14v-2a3 3 0 0 0-3-3h-7v5"/><circle cx="7" cy="10.5" r="1.8"/>'
 };
 const ic = (n, extra = '') => `<svg class="ic" ${extra} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
 
@@ -128,6 +130,10 @@ const tripExp = id => S.expenses.filter(e => e.tripId === id);
 const tripPhotos = id => S.photos.filter(p => p.tripId === id).sort((a, b) => a.ts - b.ts);
 const tripTrack = id => S.track.filter(p => p.tripId === id).sort((a, b) => a.ts - b.ts);
 const sum = (arr, f) => arr.reduce((s, x) => s + (f(x) || 0), 0);
+const stopExp = (tripId, sid) => S.expenses.filter(e => e.tripId === tripId && e.stopId === sid);
+const stopPhotos = (tripId, sid) => tripPhotos(tripId).filter(p => p.stopId === sid);
+const hotelExp = sid => S.expenses.find(e => e.hotelOf === sid);
+const stopOf = (tripId, sid) => sid ? S.trips.find(t => t.id === tripId)?.stops?.find(s => s.id === sid) || null : null;
 function pathKm(pts) { let k = 0; for (let i = 1; i < pts.length; i++) k += haversine(pts[i - 1], pts[i]); return k; }
 const plannedKm = t => sum(t.stops || [], s => s.km);
 function tripStatus(t) {
@@ -171,10 +177,10 @@ function render() {
   $('#view').hidden = isMap; $('#mapView').hidden = !isMap;
   const fab = $('#fab'), gal = $('#galBtn');
   fab.hidden = false; gal.hidden = true;
-  if (tab === 'viagem') { fab.innerHTML = ic('camera') + 'Foto'; fab.onclick = startCamera; fab.hidden = !t; renderViagem(); }
+  if (tab === 'viagem') { fab.innerHTML = ic('camera') + 'Foto'; fab.onclick = () => startCamera(); fab.hidden = !t; renderViagem(); }
   else if (tab === 'gastos') { fab.innerHTML = ic('plus') + 'Gasto'; fab.onclick = () => expenseForm(); renderGastos(); }
   else if (tab === 'moto') { fab.innerHTML = ic('wrench') + 'Manutenção'; fab.onclick = () => maintForm(); fab.hidden = !curBike(); renderMoto(); }
-  else { fab.innerHTML = ic('camera') + 'Foto'; fab.onclick = startCamera; gal.hidden = false; gal.innerHTML = ic('image') + 'Da galeria'; gal.onclick = startGallery; showMap(); }
+  else { fab.innerHTML = ic('camera') + 'Foto'; fab.onclick = () => startCamera(); gal.hidden = false; gal.innerHTML = ic('image') + 'Da galeria'; gal.onclick = () => startGallery(); showMap(); }
 }
 
 // ---------------------------------------------------------------- VIAGEM
@@ -183,6 +189,7 @@ function tripSwitcher(t) {
     <select id="tripSel" aria-label="Viagem">${[...S.trips].sort((a, b) => (b.start || '').localeCompare(a.start || '')).map(x => `<option value="${x.id}" ${x.id === t?.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
     <button class="btn" data-act="new-trip">${ic('plus')}Nova</button></div>`;
 }
+const photoGrid = list => `<div class="grid">${list.slice().reverse().map(p => `<button type="button" class="thumb" data-act="photo" data-id="${p.id}" aria-label="Foto de ${fmtTs(p.ts)}"><img src="${p.thumb}" alt="">${p.lat == null ? '<span class="nopin">sem local</span>' : ''}</button>`).join('')}</div>`;
 function renderViagem() {
   const v = $('#view');
   const t = curTrip();
@@ -236,13 +243,20 @@ function renderViagem() {
     ${stops.length ? `<ol class="stops">${stops.map((s, i) => `
       <li class="stop ${s.done ? 'done' : ''}">
         <button class="chk" data-act="toggle-stop" data-id="${s.id}" aria-label="${s.done ? 'Desmarcar' : 'Marcar'} ${esc(s.name)} como concluída">${ic('check', 'stroke-width="3"')}</button>
-        <button class="stop-main" data-act="edit-stop" data-id="${s.id}">
+        <button class="stop-main" data-act="open-stop" data-id="${s.id}">
           <b>${esc(s.name)}</b>
           <span class="stop-meta">${s.date ? `<span>${fmtDL(s.date)}</span>` : ''}${s.km ? `<span class="num">${i === 0 ? 'saída · ' : ''}${nf(s.km)} km no trecho</span>` : ''}</span>
+          ${(() => {
+      const he = hotelExp(s.id), se = stopExp(t.id, s.id), sp = stopPhotos(t.id, s.id);
+      return `${s.hotel || he ? `<span class="stop-hotel">${ic('bed')}<span>${esc(s.hotel || 'Hospedagem')}${he ? ` · <b class="num">${brl(he.amount)}</b>` : ''}</span></span>` : ''}
+          ${se.length ? `<span class="stop-cost">Total da parada <b class="num">${brl(sum(se, e => e.amount))}</b> · ${se.length} ${se.length === 1 ? 'gasto' : 'gastos'}</span>` : ''}
+          ${sp.length ? `<span class="stop-thumbs">${sp.slice(0, 4).map(p => `<img src="${p.thumb}" alt="">`).join('')}${sp.length > 4 ? `<i>+${sp.length - 4}</i>` : ''}</span>` : ''}`;
+    })()}
           ${s.notes ? `<span class="stop-notes">${esc(s.notes)}</span>` : ''}
           ${autonomy && s.km > autonomy * .8 ? `<span class="flag">${ic('alert')}Trecho passa de 80% da autonomia (cerca de ${nf(autonomy)} km). Planeje abastecer no caminho.</span>` : ''}
         </button>
-      </li>`).join('')}</ol>` : `<p class="muted small">Adicione as cidades e pontos de parada na ordem da viagem. Informe os km de cada trecho para calcular combustível e autonomia.</p>`}
+      </li>`).join('')}</ol>
+      ${(() => { const hs = sum(stops, s => hotelExp(s.id)?.amount), ps = sum(stops, s => sum(stopExp(t.id, s.id), e => e.amount)); return ps ? `<p class="help">Hospedagem nas paradas: <b class="num">${brl(hs)}</b> · Total lançado nas paradas: <b class="num">${brl(ps)}</b>. Toque numa parada para ver gastos e fotos.</p>` : `<p class="help">Toque numa parada para lançar hotel, gastos e fotos dela.</p>`; })()}` : `<p class="muted small">Adicione as cidades e pontos de parada na ordem da viagem. Informe os km de cada trecho para calcular combustível e autonomia.</p>`}
   </section>
 
   <section class="card">
@@ -260,8 +274,9 @@ function renderViagem() {
   <section class="card">
     <div class="card-head"><h2>Fotos <span class="count">${photos.length}</span></h2>
       <div class="btn-row"><button class="btn sm" data-act="gallery">${ic('image')}Galeria</button><button class="btn sm" data-act="camera">${ic('camera')}Câmera</button></div></div>
-    ${photos.length ? `<div class="grid">${photos.slice().reverse().map(p => `<button class="thumb" data-act="photo" data-id="${p.id}" aria-label="Foto de ${fmtTs(p.ts)}"><img src="${p.thumb}" alt="">${p.lat == null ? '<span class="nopin">sem local</span>' : ''}</button>`).join('')}</div>`
-      : `<p class="muted small">Cada foto tirada pelo app guarda o ponto do GPS e aparece no mapa da viagem. Fotos da galeria usam a localização gravada pela câmera, quando existir.</p>`}
+    ${photos.length ? [...stops.map(s => ({ name: s.name, items: photos.filter(p => p.stopId === s.id) })), { name: 'Sem parada', items: photos.filter(p => !p.stopId || !stops.some(s => s.id === p.stopId)) }]
+      .filter(g => g.items.length).map(g => `<div class="day-h"><span>${esc(g.name)}</span><span class="num">${g.items.length}</span></div>${photoGrid(g.items)}`).join('')
+      : `<p class="muted small">Cada foto tirada pelo app guarda o ponto do GPS e aparece no mapa da viagem. Para guardar fotos numa parada, toque na parada no roteiro.</p>`}
   </section>
 
   ${t.notes ? `<section class="card"><h2>Anotações</h2><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(t.notes)}</p></section>` : ''}
@@ -293,6 +308,16 @@ function renderGastos() {
   </div>
   ${byCat.length ? `<section class="card"><h2>Por categoria</h2><div class="catbars">${byCat.map(c => `
     <div class="catbar"><span>${c.n}</span><span class="track"><i style="width:${(c.v / max * 100).toFixed(1)}%;background:${c.c}"></i></span><span class="val">${brl(c.v)}</span></div>`).join('')}</div></section>` : ''}
+  ${(() => {
+      if (gf !== 'trip' || !t?.stops?.length) return '';
+      const bs = t.stops.map(s => ({ s, v: sum(stopExp(t.id, s.id), e => e.amount) })).filter(x => x.v > 0);
+      const none = total - sum(bs, x => x.v);
+      if (!bs.length) return '';
+      const mx = Math.max(1, ...bs.map(x => x.v), none);
+      return `<section class="card"><h2>Por parada</h2><div class="catbars">${bs.map(x => `
+      <button type="button" class="catbar link-row" data-act="open-stop" data-id="${x.s.id}"><span class="nm">${esc(x.s.name)}</span><span class="track"><i style="width:${(x.v / mx * 100).toFixed(1)}%;background:var(--accent)"></i></span><span class="val">${brl(x.v)}</span></button>`).join('')}
+      ${none > 0.005 ? `<div class="catbar"><span class="nm muted">Sem parada</span><span class="track"><i style="width:${(none / mx * 100).toFixed(1)}%;background:var(--muted)"></i></span><span class="val">${brl(none)}</span></div>` : ''}</div></section>`;
+    })()}
   <section class="card">
     <div class="card-head"><h2>Lançamentos</h2></div>
     ${list.length ? days.map(d => {
@@ -300,7 +325,7 @@ function renderGastos() {
     return `<div class="day-h"><span>${fmtDL(d)}</span><span class="num">${brl(sum(items, e => e.amount))}</span></div>
       <ul class="rows">${items.map(e => `<li><button class="row" data-act="edit-exp" data-id="${e.id}">
         <span class="dot" style="background:${cat(e.cat).c}"></span>
-        <span class="main"><b>${esc(e.desc || cat(e.cat).n)}</b><span>${cat(e.cat).n}${e.liters ? ` · ${nf(e.liters, 2)} L · ${brl(e.amount / e.liters)}/L` : ''}${e.odo ? ` · ${nf(e.odo)} km` : ''}${gf === 'all' && e.tripId ? ' · ' + esc(S.trips.find(x => x.id === e.tripId)?.name || '') : ''}</span></span>
+        <span class="main"><b>${esc(e.desc || cat(e.cat).n)}</b><span>${cat(e.cat).n}${e.liters ? ` · ${nf(e.liters, 2)} L · ${brl(e.amount / e.liters)}/L` : ''}${e.odo ? ` · ${nf(e.odo)} km` : ''}${stopOf(e.tripId, e.stopId) ? ' · ' + esc(stopOf(e.tripId, e.stopId).name) : ''}${gf === 'all' && e.tripId ? ' · ' + esc(S.trips.find(x => x.id === e.tripId)?.name || '') : ''}</span></span>
         <span class="amt">${brl(e.amount)}</span></button></li>`).join('')}</ul>`;
   }).join('') : `<p class="muted small">Nenhum gasto ainda. Toque em <b>Gasto</b> para lançar abastecimento, hospedagem, pedágio ou refeição.</p>`}
   </section>`;
@@ -370,6 +395,7 @@ $('#view').addEventListener('click', async e => {
     case 'demo': return loadDemo();
     case 'add-stop': return stopForm(t);
     case 'edit-stop': return stopForm(t, t.stops.find(s => s.id === id));
+    case 'open-stop': return stopSheet(t, t.stops.find(s => s.id === id));
     case 'toggle-stop': { const s = t.stops.find(x => x.id === id); s.done = !s.done; await save('trips', t); return render(); }
     case 'camera': return startCamera();
     case 'gallery': return startGallery();
@@ -391,8 +417,10 @@ const sheet = $('#sheet');
 sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); if (e.target.closest('[data-close]')) closeSheet(); });
 let sheetCleanup = null;
 function closeSheet() { if (sheet.open) sheet.close(); }
-sheet.addEventListener('close', () => { sheetCleanup?.(); sheetCleanup = null; $('#sheetBody').innerHTML = ''; });
+// O evento "close" chega depois; se a folha já foi reaberta (ex.: voltar para a parada), não limpa nada.
+sheet.addEventListener('close', () => { if (sheet.open) return; sheetCleanup?.(); sheetCleanup = null; $('#sheetBody').innerHTML = ''; });
 function openSheet(html, onSubmit, after) {
+  const prev = sheetCleanup; sheetCleanup = null; prev?.();
   $('#sheetBody').innerHTML = html;
   const f = $('#sheetBody form');
   if (f && onSubmit) f.addEventListener('submit', async ev => {
@@ -448,25 +476,89 @@ async function delTrip(t) {
   await remove('trips', t.id); LS.set('trip', null); toast('Viagem apagada'); render();
 }
 function stopForm(t, s) {
+  const he = s ? hotelExp(s.id) : null;
   openSheet(`<form class="form" style="display:flex;flex-direction:column;gap:12px">
     <h3>${s ? 'Editar parada' : 'Nova parada'}</h3>
     <label>Cidade ou ponto<input id="s-name" name="name" required value="${val(s?.name)}" placeholder="Ex.: Mirante da Serra"></label>
     <div class="row2"><label>Data<input id="s-date" type="date" name="date" value="${val(s?.date)}"></label><label>Km do trecho<input id="s-km" name="km" inputmode="numeric" value="${numVal(s?.km, 0)}" placeholder="Desde a parada anterior"></label></div>
-    <label>Anotações<textarea id="s-notes" name="notes" placeholder="Hotel, posto, atração, horário">${val(s?.notes)}</textarea></label>
+    <div class="row2"><label>Hotel ou pousada<input id="s-hotel" name="hotel" value="${val(s?.hotel)}" placeholder="Nome da hospedagem"></label><label>Custo hospedagem (R$)<input id="s-hcost" name="hotelCost" inputmode="decimal" value="${numVal(he?.amount)}" placeholder="0,00"></label></div>
+    <p class="help" style="margin-top:-4px">O custo da hospedagem entra nos gastos da viagem, na categoria Hospedagem, e no total da parada.</p>
+    <label>Anotações<textarea id="s-notes" name="notes" placeholder="Reserva, contato, posto, atração, horário">${val(s?.notes)}</textarea></label>
     ${s ? '' : `<label class="check"><input type="checkbox" name="last" checked> Adicionar no fim do roteiro</label>`}
     ${actions(!!s)}</form>`, async d => {
     if (!d.name.trim()) { toast('Informe o nome da parada'); return false; }
     t.stops = t.stops || [];
     const o = s || { id: uid(), done: false };
-    Object.assign(o, { name: d.name.trim(), date: d.date, km: parseNum(d.km), notes: d.notes.trim() });
+    Object.assign(o, { name: d.name.trim(), date: d.date, km: parseNum(d.km), hotel: d.hotel.trim(), notes: d.notes.trim() });
     if (!s) d.last ? t.stops.push(o) : t.stops.unshift(o);
-    return save('trips', t);
-  }, b => { const del = $('#fDel', b); if (del) del.onclick = async () => { t.stops = t.stops.filter(x => x !== s); await save('trips', t); closeSheet(); render(); }; });
+    await save('trips', t);
+    await syncHotel(t, o, parseNum(d.hotelCost));
+    if (s) setTimeout(() => stopSheet(t, o), 0);
+  }, b => {
+    const del = $('#fDel', b); if (del) del.onclick = () => delStop(t, s);
+    if (s) $('[data-close]', b).onclick = ev => { ev.stopPropagation(); stopSheet(t, s); };
+  });
+}
+// Mantém um gasto de Hospedagem ligado à parada com o custo informado.
+async function syncHotel(t, s, cost) {
+  let he = hotelExp(s.id);
+  if (cost) {
+    he = he || { id: uid(), created: Date.now(), hotelOf: s.id, cat: 'hosp' };
+    Object.assign(he, { cat: 'hosp', tripId: t.id, stopId: s.id, amount: cost, desc: (s.hotel || 'Hospedagem') + ' · ' + s.name, date: s.date || he.date || todayISO() });
+    await save('expenses', he);
+  } else if (he) await remove('expenses', he.id);
+}
+async function delStop(t, s) {
+  const ne = stopExp(t.id, s.id).filter(e => !e.hotelOf).length, np = stopPhotos(t.id, s.id).length, he = hotelExp(s.id);
+  if (!await confirmSheet('Apagar parada?', `“${esc(s.name)}” sai do roteiro${he ? ', junto com o custo da hospedagem' : ''}.${ne || np ? ` ${ne ? ne + (ne === 1 ? ' gasto' : ' gastos') : ''}${ne && np ? ' e ' : ''}${np ? np + (np === 1 ? ' foto' : ' fotos') : ''} continuam na viagem, sem parada.` : ''}`)) return stopSheet(t, s);
+  if (he) await remove('expenses', he.id);
+  for (const e of stopExp(t.id, s.id)) { delete e.stopId; await save('expenses', e); }
+  for (const p of stopPhotos(t.id, s.id)) { delete p.stopId; await save('photos', p); }
+  t.stops = t.stops.filter(x => x.id !== s.id); await save('trips', t);
+  toast('Parada apagada'); render();
+}
+// Tela da parada: hotel, gastos e fotos daquela parada.
+function stopSheet(t, s) {
+  if (!t || !s) return;
+  const se = stopExp(t.id, s.id).sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.created || 0) - (b.created || 0));
+  const sp = stopPhotos(t.id, s.id), he = hotelExp(s.id), total = sum(se, e => e.amount);
+  const idx = t.stops.indexOf(s);
+  openSheet(`<div class="stop-sheet">
+    <div class="card-head"><div style="min-width:0"><div class="eyebrow-s">Parada ${idx + 1} de ${t.stops.length}${s.done ? ' · concluída' : ''}</div><h3 style="overflow-wrap:anywhere">${esc(s.name)}</h3></div>
+      <button class="btn sm" id="sEdit">${ic('edit')}Editar</button></div>
+    <p class="muted small">${[s.date ? fmtDL(s.date) : '', s.km ? nf(s.km) + ' km no trecho' : ''].filter(Boolean).join(' · ') || 'Sem data'}</p>
+    <div class="stats">
+      <div class="stat flat"><div class="k">Total da parada</div><div class="v">${brl(total)}</div><div class="s">${se.length} ${se.length === 1 ? 'gasto' : 'gastos'}</div></div>
+      <div class="stat flat"><div class="k">Hospedagem</div><div class="v">${he ? brl(he.amount) : '—'}</div><div class="s" style="overflow-wrap:anywhere">${s.hotel ? esc(s.hotel) : 'toque em Editar'}</div></div>
+    </div>
+    <div class="card-head"><h4 class="sh">Gastos</h4><button class="btn sm" id="sAddExp">${ic('plus')}Gasto</button></div>
+    ${se.length ? `<ul class="rows">${se.map(e => `<li><button type="button" class="row" data-exp="${e.id}">
+      <span class="dot" style="background:${cat(e.cat).c}"></span>
+      <span class="main"><b>${esc(e.desc || cat(e.cat).n)}</b><span>${cat(e.cat).n}${e.hotelOf ? ' · hotel da parada' : ''}${e.liters ? ` · ${nf(e.liters, 2)} L` : ''}</span></span>
+      <span class="amt">${brl(e.amount)}</span></button></li>`).join('')}</ul>` : '<p class="help">Nenhum gasto nesta parada ainda.</p>'}
+    <div class="card-head"><h4 class="sh">Fotos <span class="count">${sp.length}</span></h4>
+      <div class="btn-row"><button class="btn sm" id="sGal">${ic('image')}Galeria</button><button class="btn sm" id="sCam">${ic('camera')}Câmera</button></div></div>
+    ${sp.length ? photoGrid(sp) : '<p class="help">As fotos tiradas ou escolhidas aqui ficam guardadas nesta parada e aparecem no mapa.</p>'}
+    ${s.notes ? `<h4 class="sh">Anotações</h4><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(s.notes)}</p>` : ''}
+    <div class="sheet-actions"><button class="btn grow" id="sDone">${ic('check')}${s.done ? 'Desmarcar concluída' : 'Marcar como concluída'}</button><button class="btn" data-close>Fechar</button></div>
+  </div>`, null, b => {
+    const back = () => stopSheet(t, s);
+    $('#sEdit', b).onclick = () => stopForm(t, s);
+    $('#sAddExp', b).onclick = () => expenseForm(null, 'alim', { tripId: t.id, stopId: s.id, back });
+    $$('[data-exp]', b).forEach(x => x.onclick = () => expenseForm(S.expenses.find(e => e.id === x.dataset.exp), null, { back }));
+    $$('[data-act=photo]', b).forEach(x => x.onclick = () => photoViewer(x.dataset.id, back));
+    $('#sCam', b).onclick = () => startCamera(s.id);
+    $('#sGal', b).onclick = () => startGallery(s.id);
+    $('#sDone', b).onclick = async () => { s.done = !s.done; await save('trips', t); render(); back(); };
+  });
 }
 
-function expenseForm(e, presetCat) {
+function expenseForm(e, presetCat, opts = {}) {
   const t = curTrip(), b = curBike();
   const c = e?.cat || presetCat || 'comb';
+  const tripSel = e ? e.tripId : (opts.tripId || t?.id);
+  const stopSel = e ? e.stopId : opts.stopId;
+  const stopOpts = (tid, sel) => `<option value="">Sem parada</option>` + (S.trips.find(x => x.id === tid)?.stops || []).map(s => `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
   openSheet(`<form class="form" style="display:flex;flex-direction:column;gap:12px">
     <h3>${e ? 'Editar gasto' : 'Novo gasto'}</h3>
     <label class="big">Valor (R$)<input id="e-amount" name="amount" inputmode="decimal" required placeholder="0,00" value="${numVal(e?.amount)}" autocomplete="off"></label>
@@ -475,23 +567,29 @@ function expenseForm(e, presetCat) {
     <label class="fuel-only">Moto<select id="e-bike" name="bikeId"><option value="">—</option>${S.bikes.map(x => `<option value="${x.id}" ${(e ? e.bikeId : b?.id) === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
     <label>Descrição<input id="e-desc" name="desc" value="${val(e?.desc)}" placeholder="Ex.: Posto na BR-101, pousada, almoço"></label>
     <div class="row2"><label>Data<input id="e-date" type="date" name="date" value="${val(e?.date || todayISO())}"></label>
-      <label>Viagem<select id="e-trip" name="tripId"><option value="">Sem viagem</option>${S.trips.map(x => `<option value="${x.id}" ${(e ? e.tripId : t?.id) === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label></div>
+      <label>Viagem<select id="e-trip" name="tripId" ${e?.hotelOf ? 'disabled' : ''}><option value="">Sem viagem</option>${S.trips.map(x => `<option value="${x.id}" ${tripSel === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label></div>
+    <label>Parada<select id="e-stop" name="stopId" ${e?.hotelOf ? 'disabled' : ''}>${stopOpts(tripSel, stopSel)}</select></label>
+    ${e?.hotelOf ? `<p class="help" style="margin-top:-4px">Este é o custo da hospedagem da parada. Mudar o valor aqui também muda na parada.</p>` : ''}
     ${e ? '' : `<label class="check"><input type="checkbox" name="geo"> Guardar o local atual</label>`}
     ${actions(!!e)}</form>`, async d => {
     const amount = parseNum(d.amount);
     if (!amount) { toast('Informe o valor'); return false; }
     const o = e || { id: uid(), created: Date.now() };
-    Object.assign(o, { amount, cat: d.cat, desc: d.desc.trim(), date: d.date || todayISO(), tripId: d.tripId || null });
+    Object.assign(o, { amount, cat: d.cat, desc: d.desc.trim(), date: d.date || todayISO() });
+    if (!o.hotelOf) { o.tripId = d.tripId || null; o.stopId = (o.tripId && d.stopId) || null; }
     if (d.cat === 'comb') { o.liters = parseNum(d.liters); o.odo = parseNum(d.odo); o.bikeId = d.bikeId || null; }
     else { delete o.liters; delete o.odo; delete o.bikeId; }
     if (d.geo) { const p = await getPos(8000); if (p) { o.lat = p.lat; o.lng = p.lng; } }
     await save('expenses', o);
     if (o.odo && o.bikeId) { const bk = S.bikes.find(x => x.id === o.bikeId); if (bk && o.odo > (bk.odo || 0)) { bk.odo = o.odo; await save('bikes', bk); } }
     toast(e ? 'Gasto atualizado' : 'Gasto lançado: ' + brl(amount));
+    if (opts.back) setTimeout(opts.back, 0);
   }, body => {
     const sync = () => { const isF = $('input[name=cat]:checked', body)?.value === 'comb'; $$('.fuel-only', body).forEach(x => x.hidden = !isF); };
     $$('input[name=cat]', body).forEach(r => r.onchange = sync); sync();
-    const del = $('#fDel', body); if (del) del.onclick = async () => { await remove('expenses', e.id); closeSheet(); toast('Gasto apagado'); render(); };
+    $('#e-trip', body).onchange = ev => { $('#e-stop', body).innerHTML = stopOpts(ev.target.value, null); };
+    if (opts.back) $('[data-close]', body).onclick = ev => { ev.stopPropagation(); opts.back(); };
+    const del = $('#fDel', body); if (del) del.onclick = async () => { await remove('expenses', e.id); closeSheet(); toast('Gasto apagado'); render(); if (opts.back) opts.back(); };
     if (!e) setTimeout(() => $('#e-amount', body)?.focus(), 50);
   });
 }
@@ -566,12 +664,15 @@ function ensureTrip() {
   if (curTrip()) return true;
   toast('Crie uma viagem primeiro'); go('viagem'); return false;
 }
-let pendingPos = null;
-function startCamera() { if (!ensureTrip()) return; pendingPos = getPos(20000); $('#camInput').value = ''; $('#camInput').click(); }
+let pendingPos = null, camStop = null, galStop = null;
+// stopId: guarda a foto direto numa parada (quando aberta pela tela da parada).
+function startCamera(stopId = null) { if (!ensureTrip()) return; camStop = stopId; pendingPos = getPos(20000); $('#camInput').value = ''; $('#camInput').click(); }
 let galMode = 'route';
-function startGallery() {
+function startGallery(stopId = null) {
   if (!ensureTrip()) return;
-  openSheet(`<h3>Fotos da galeria</h3>
+  galStop = stopId;
+  const s = stopOf(curTrip().id, stopId);
+  openSheet(`<h3>Fotos da galeria</h3>${s ? `<p class="muted small" style="margin-top:-8px">Para a parada <b>${esc(s.name)}</b></p>` : ''}
     <div class="menu-list">
       <button class="btn primary" id="gRoute">${ic('route')}Escolher o ponto no trajeto</button>
       <p class="help">Escolha uma ou mais fotos e depois toque no mapa, no trecho do trajeto onde cada uma deve aparecer.</p>
@@ -586,28 +687,32 @@ function startGallery() {
 }
 $('#camInput').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
+  const sid = camStop;
   let pos = await pendingPos; if (!pos) pos = await getPos(10000);
-  await addPhoto(f, pos, true);
+  await addPhoto(f, pos, true, false, false, sid);
+  if (sid) { const t = curTrip(); stopSheet(t, stopOf(t.id, sid)); }
 };
 $('#galInput').onchange = async e => {
   const files = [...e.target.files]; if (!files.length) return;
+  const sid = galStop;
   toast(`Processando ${files.length} ${files.length > 1 ? 'fotos' : 'foto'}…`);
   if (galMode === 'route') {
     const added = [];
-    for (const f of files) { const r = await addPhoto(f, null, false, true, true); if (r) added.push(r); }
+    for (const f of files) { const r = await addPhoto(f, null, false, true, true, sid); if (r) added.push(r); }
     if (added.length) { go('mapa'); setTimeout(() => startPlacing(added[0], added.slice(1)), 120); }
     return;
   }
   let semLocal = 0;
-  for (const f of files) { const r = await addPhoto(f, null, false, true); if (r && r.lat == null) semLocal++; }
+  for (const f of files) { const r = await addPhoto(f, null, false, true, false, sid); if (r && r.lat == null) semLocal++; }
   toast(semLocal ? `${files.length - semLocal} no mapa, ${semLocal} sem localização na foto. Toque em “sem local” para posicionar.` : `${files.length} ${files.length > 1 ? 'fotos adicionadas' : 'foto adicionada'} ao mapa`, 4500);
   render();
+  if (sid) { const t = curTrip(); stopSheet(t, stopOf(t.id, sid)); }
 };
-async function addPhoto(file, pos, fromCamera, quiet, noLoc) {
+async function addPhoto(file, pos, fromCamera, quiet, noLoc, stopId = null) {
   try {
     const t = curTrip();
     const ex = await readExif(file);
-    const o = { id: uid(), tripId: t.id, ts: ex?.ts || (fromCamera ? Date.now() : file.lastModified || Date.now()), caption: '', lat: null, lng: null, src: null };
+    const o = { id: uid(), tripId: t.id, stopId: stopId || null, ts: ex?.ts || (fromCamera ? Date.now() : file.lastModified || Date.now()), caption: '', lat: null, lng: null, src: null };
     if (noLoc) { /* o ponto será escolhido no trajeto */ }
     else if (ex?.lat != null) Object.assign(o, { lat: ex.lat, lng: ex.lng, src: 'exif' });
     else if (pos) Object.assign(o, { lat: pos.lat, lng: pos.lng, acc: pos.acc, src: 'gps' });
@@ -677,7 +782,7 @@ function parseTiff(v, t) {
   return out;
 }
 let viewerUrl = null;
-function photoViewer(id) {
+function photoViewer(id, back) {
   const p = S.photos.find(x => x.id === id); if (!p) return;
   if (viewerUrl) URL.revokeObjectURL(viewerUrl);
   viewerUrl = URL.createObjectURL(p.blob);
@@ -685,21 +790,27 @@ function photoViewer(id) {
   openSheet(`<form class="form viewer" style="display:flex;flex-direction:column;gap:12px">
     <img src="${viewerUrl}" alt="${esc(p.caption || 'Foto da viagem')}">
     <label>Legenda<input id="p-cap" name="caption" value="${val(p.caption)}" placeholder="Onde é, o que aconteceu"></label>
+    <label>Parada<select id="p-stop" name="stopId"><option value="">Sem parada</option>${(S.trips.find(x => x.id === p.tripId)?.stops || []).map(s => `<option value="${s.id}" ${s.id === p.stopId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
     <dl class="kv"><dt>Quando</dt><dd>${fmtTs(p.ts)}</dd>
+      ${stopOf(p.tripId, p.stopId) ? `<dt>Parada</dt><dd>${esc(stopOf(p.tripId, p.stopId).name)}</dd>` : ''}
       <dt>Local</dt><dd>${p.lat != null ? `<span class="num">${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}</span> · ${srcTxt}<br><a href="https://www.google.com/maps?q=${p.lat},${p.lng}" target="_blank" rel="noopener">Abrir no Google Maps</a>` : '<b style="color:var(--warn)">Sem localização</b>'}</dd></dl>
     <div class="btn-row">
       <button type="button" class="btn sm" id="pMap">${ic('pin')}${p.lat != null ? 'Ver no mapa' : 'Colocar no trajeto'}</button>
       ${p.lat != null ? `<button type="button" class="btn sm" id="pMove">${ic('route')}Mudar ponto no trajeto</button>` : ''}
       ${navigator.canShare ? `<button type="button" class="btn sm" id="pShare">${ic('share')}Compartilhar</button>` : ''}
     </div>
-    ${actions(true)}</form>`, d => { p.caption = d.caption.trim(); return save('photos', p); }, body => {
+    ${actions(true)}</form>`, async d => {
+    p.caption = d.caption.trim(); p.stopId = d.stopId || null; await save('photos', p);
+    if (back) setTimeout(back, 0);
+  }, body => {
+    if (back) $('[data-close]', body).onclick = ev => { ev.stopPropagation(); back(); };
     $('#pMap', body).onclick = () => { closeSheet(); p.lat != null ? focusPhoto(p) : startPlacing(p); };
     const mv = $('#pMove', body); if (mv) mv.onclick = () => { closeSheet(); startPlacing(p); };
     const sh = $('#pShare', body); if (sh) sh.onclick = async () => {
       const file = new File([p.blob], `foto-${new Date(p.ts).toISOString().slice(0, 10)}.jpg`, { type: 'image/jpeg' });
       try { if (navigator.canShare({ files: [file] })) await navigator.share({ files: [file], text: p.caption || '' }); } catch { }
     };
-    $('#fDel', body).onclick = async () => { if (await confirmSheet('Apagar foto?', 'A foto será removida do app e do mapa.')) { await remove('photos', p.id); toast('Foto apagada'); render(); } else photoViewer(id); };
+    $('#fDel', body).onclick = async () => { if (await confirmSheet('Apagar foto?', 'A foto será removida do app e do mapa.')) { await remove('photos', p.id); toast('Foto apagada'); render(); if (back) back(); } else photoViewer(id, back); };
   });
 }
 
@@ -905,9 +1016,9 @@ $('#importInput').onchange = async e => {
 function exportCsv() {
   const q = s => `"${String(s ?? '').replace(/"/g, '""')}"`;
   const dec = (n, d = 2) => n == null ? '' : n.toFixed(d).replace('.', ',');
-  const lines = ['Data;Viagem;Categoria;Descrição;Valor (R$);Litros;Odômetro (km)'];
+  const lines = ['Data;Viagem;Parada;Categoria;Descrição;Valor (R$);Litros;Odômetro (km)'];
   for (const e of S.expenses.slice().sort((a, b) => (a.date || '').localeCompare(b.date || ''))) {
-    lines.push([e.date ? e.date.split('-').reverse().join('/') : '', q(S.trips.find(t => t.id === e.tripId)?.name || ''), q(cat(e.cat).n), q(e.desc), dec(e.amount), dec(e.liters, 2), e.odo ?? ''].join(';'));
+    lines.push([e.date ? e.date.split('-').reverse().join('/') : '', q(S.trips.find(t => t.id === e.tripId)?.name || ''), q(stopOf(e.tripId, e.stopId)?.name || ''), q(cat(e.cat).n), q(e.desc), dec(e.amount), dec(e.liters, 2), e.odo ?? ''].join(';'));
   }
   downloadBlob(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv' }), `gastos-${todayISO()}.csv`);
 }
@@ -924,16 +1035,17 @@ async function loadDemo() {
       { id: uid(), name: 'Tubarão', date: d(-1), km: 135, notes: 'Abastecer e café', done: true },
       { id: uid(), name: 'Lauro Müller', date: d(0), km: 48, notes: 'Pé da serra', done: false },
       { id: uid(), name: 'Mirante da Serra do Rio do Rastro', date: d(0), km: 22, notes: 'Pôr do sol no mirante', done: false },
-      { id: uid(), name: 'Bom Jardim da Serra', date: d(0), km: 12, notes: 'Pousada reservada', done: false }
+      { id: uid(), name: 'Bom Jardim da Serra', date: d(0), km: 12, hotel: 'Pousada Serra Verde', notes: 'Reserva confirmada, check-in até 22h', done: false }
     ]
   };
+  const [sFln, sTub, , sMir, sBjs] = trip.stops;
   const ex = [
-    { cat: 'comb', amount: 98.4, liters: 15.6, odo: 17990, desc: 'Posto, Florianópolis', date: d(-1) },
-    { cat: 'alim', amount: 34.9, desc: 'Café da manhã', date: d(-1) },
+    { cat: 'comb', amount: 98.4, liters: 15.6, odo: 17990, desc: 'Posto, Florianópolis', date: d(-1), stopId: sFln.id },
+    { cat: 'alim', amount: 34.9, desc: 'Café da manhã', date: d(-1), stopId: sFln.id },
     { cat: 'ped', amount: 9.3, desc: 'Pedágio BR-101', date: d(-1) },
-    { cat: 'comb', amount: 76.2, liters: 12.1, odo: 18330, desc: 'Posto, Tubarão', date: d(-1) },
-    { cat: 'hosp', amount: 260, desc: 'Pousada, Bom Jardim', date: d(0) },
-    { cat: 'alim', amount: 62, desc: 'Almoço na serra', date: d(0) }
+    { cat: 'comb', amount: 76.2, liters: 12.1, odo: 18330, desc: 'Posto, Tubarão', date: d(-1), stopId: sTub.id },
+    { cat: 'hosp', amount: 260, desc: 'Pousada Serra Verde · Bom Jardim da Serra', date: d(0), stopId: sBjs.id, hotelOf: sBjs.id },
+    { cat: 'alim', amount: 62, desc: 'Almoço na serra', date: d(0), stopId: sMir.id }
   ].map(e => ({ id: uid(), created: Date.now(), tripId: trip.id, bikeId: e.cat === 'comb' ? bike.id : undefined, exemplo: true, ...e }));
   const base = Date.now() - 864e5;
   const pts = [[-27.595, -48.548], [-27.85, -48.63], [-28.12, -48.70], [-28.30, -48.78], [-28.467, -49.007], [-28.43, -49.20], [-28.393, -49.396], [-28.39, -49.50], [-28.389, -49.555], [-28.337, -49.627]]
